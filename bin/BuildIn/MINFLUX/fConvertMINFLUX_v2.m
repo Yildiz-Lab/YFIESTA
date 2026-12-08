@@ -41,19 +41,22 @@ MFData = load(minflux_file);
 example_struct = load('example_molformat.mat');
 MFMolecule = example_struct.Molecule;
 
-% First, let's initialize a Molecule struct
-uid = unique(MFData.tid);
-
 % MFMolecule = struct();
 
 Colorwheel = [0,0,1; 0,1,0; 1,0,0];
 
-options = fCheckboxGUI_MINFLUX(MFData);
+options = fCheckboxGUI_MINFLUX([], MFData);
 
-idx_itr = [];
-for i = 1:numel(options.itr)
-    idx_itr = [idx_itr, find(MFData.itr == options.itr(i))];
+idx_itr = find(ismember(MFData.itr, options.itr));
+% 2D exports have a zero-filled Z column. Detect 3D across the whole file,
+% so genuine zero-Z points within a 3D acquisition remain valid.
+hasZ = size(MFData.loc,2) >= 3 && ...
+    any(isfinite(MFData.loc(:,3)) & MFData.loc(:,3) ~= 0);
+if hasZ
+    idx_itr = idx_itr(all(isfinite(MFData.loc(idx_itr,1:3)),2));
 end
+% Some traces may contain none of the selected iterations.
+uid = unique(MFData.tid(idx_itr));
 
 % % for tracking, we only care about the last index, so make sure we only
 % % grab the last index
@@ -78,7 +81,7 @@ for j = 1:length(uid)
     
 
     % Molecule.Results is the most important change
-    % [Frame, Time, XPos (pix), YPos (pix), ZPos (pix), Distance, FWHM,
+    % [Frame, Time, XPos (nm), YPos (nm), ZPos (nm), Distance, FWHM,
     % Amplitude (counts), Position Error (nm), Tags]
     % Results packaging
 
@@ -113,6 +116,12 @@ for j = 1:length(uid)
     MFMolecule(j).Results(:,8) = MFData.eco(idx(nni)); %this is now the eco
     MFMolecule(j).Results(:,9) = MFData.dcr(idx(nni),1); %nan(length(idx(nni)),1);
     MFMolecule(j).Results(:,10) = zeros(length(idx(nni)),1);
+    end
+
+    % Preserve 3D coordinates after the valid-localization filtering above.
+    if hasZ
+        MFMolecule(j).Results(:,5) = MFData.loc(MFMolecule(j).Results(:,1),3)*1e9;
+        MFMolecule(j).Results(:,6) = pdist2(MFMolecule(j).Results(:,3:5), MFMolecule(j).Results(1,3:5));
     end
 
     % Mostly fixed

@@ -306,6 +306,10 @@ if ~isempty(PathStats)
     Draw(hPathsStatsGui);    
 end
 fPlaceFig(hPathsStatsGui.fig,'big');
+if numel(hPathsStatsGui.aPlotSide.YAxis) > 1
+    set(hPathsStatsGui.aPlotSide.YAxis(2),'Color','red');
+    set(hPathsStatsGui.aPlotSide.YAxis(2).Label,'Color','red');
+end
   
 function path = InterpolFil(Filament)
 global Config;
@@ -1068,6 +1072,8 @@ data.yx = xynew(:,[2,1]);
 data.neighbors = neighbor_txy;
 data.time = PathStats(n).Results(:,2);
 save(strcat(fname,'_fiona.mat'),'data');
+else
+    fprintf('FIONAviewer: File already exists. Loading previously saved data: %s\n',strcat(fname,'_fiona.mat'));
 end
 
 % at the end run FIONAviewer
@@ -1114,7 +1120,7 @@ if isempty(ZPlot)
     plot(hPathsStatsGui.aPlotXYZ,XPlot/scale,YPlot/scale,'Color',cline,'LineStyle','-','Marker','*');
     line(hPathsStatsGui.aPlotXYZ,XPlotPath/scale,YPlotPath/scale,'Color','green','LineStyle','-','Marker','none');
     zoom(hPathsStatsGui.aPlotXYZ,'on');
-    axis equal
+    axis(hPathsStatsGui.aPlotXYZ,'equal');
 else
     units='[nm]';
     ZPlotPath = data(:,4);
@@ -1127,7 +1133,7 @@ end
 set(hPathsStatsGui.aPlotXYZ,'YDir','reverse');
 xlabel(hPathsStatsGui.aPlotXYZ,['X-Position ' units],'Color','White');
 ylabel(hPathsStatsGui.aPlotXYZ,['Y-Position ' units],'COlor','White');
-set(hPathsStatsGui.aPlotXYZ,'XColor','white'); set(hPathsStatsGui.aPlotXYZ,'YColor','white');
+set(hPathsStatsGui.aPlotXYZ,'XColor','white','YColor','white','ZColor','white');
 if ~isempty(ZPlot)
     zlabel(hPathsStatsGui.aPlotXYZ,'z-Position [nm]','Color','white');
 end
@@ -1150,7 +1156,7 @@ xlabel(hPathsStatsGui.aPlotDist,'Time [sec]','Color','white');
 ylabel(hPathsStatsGui.aPlotDist,['Distance along path ' units],'Color','white');
 set(hPathsStatsGui.aPlotDist,'XColor','white'); set(hPathsStatsGui.aPlotDist,'YColor','white'); 
 if ~any(isnan(PathStats(idx).PathData(:,6)))
-    yyaxis left;
+    yyaxis(hPathsStatsGui.aPlotSide,'left');
 end
 set(hPathsStatsGui.aPlotDist,'Color',get(hPathsStatsGui.fig,'Color'));
 XPlot = PathStats(idx).Results(:,2);
@@ -1160,11 +1166,12 @@ xlabel(hPathsStatsGui.aPlotSide,'Time [sec]','Color','white');
 ylabel(hPathsStatsGui.aPlotSide,'Sideways motion [nm]','Color','white');
 set(hPathsStatsGui.aPlotSide,'XColor','white'); set(hPathsStatsGui.aPlotSide,'YColor','white'); 
 if ~any(isnan(PathStats(idx).PathData(:,6)))
-    yyaxis right;
+    yyaxis(hPathsStatsGui.aPlotSide,'right');
     XPlot = PathStats(idx).Results(:,2);
     YPlot = PathStats(idx).PathData(:,6);
     plot(hPathsStatsGui.aPlotSide,XPlot,YPlot,'Color','red','LineStyle','-','Marker','none');
-    ylabel(hPathsStatsGui.aPlotSide,'Height motion [nm]');   
+    ylabel(hPathsStatsGui.aPlotSide,'Height motion [nm]','Color','red');
+    set(hPathsStatsGui.aPlotSide,'YColor','red');
 end
 set(hPathsStatsGui.aPlotSide,'Color',get(hPathsStatsGui.fig,'Color'));
 setappdata(0,'hPathsStatsGui',hPathsStatsGui);

@@ -6,20 +6,28 @@ function options = fCheckboxGUI_MINFLUX(hMainGui, MFData)
 %   options.dcrThreshold - numeric threshold for dcr (default 0.45)
 
 % UI params
-figW = 380; figH = 360; fontSize = 16; margin = 12; panelSpacing = 10; btnH = 44;
+figW = 440; figH = 460; fontSize = 16; margin = 12; panelSpacing = 10; btnH = 44;
 defaultDcr = 0.45;
 
 % itr values (MFData optional)
-if nargin < 2 || isempty(MFData)
-    maxItr = 4;
-else
-    maxItr = max([MFData.itr]);
+if nargin < 2, MFData = []; end
+if nargin < 1, hMainGui = []; end
+% Also accept the original converter's single-data-argument call.
+if isempty(MFData) && isstruct(hMainGui) && isfield(hMainGui,'itr')
+    MFData = hMainGui;
+    hMainGui = [];
 end
-itrVals = 0:maxItr;
+if isempty(MFData)
+    itrVals = 0:4;
+else
+    validateattributes(MFData.itr,{'numeric'},{'vector','real','finite','integer','nonnegative','nonempty'});
+    itrVals = unique(double(MFData.itr(:))).';
+end
 n = numel(itrVals);
 
 % figure position (center on hMainGui if provided)
-if nargin >= 1 && ishghandle(hMainGui)
+if isstruct(hMainGui) && isfield(hMainGui,'fig'), hMainGui = hMainGui.fig; end
+if ~isempty(hMainGui) && isscalar(hMainGui) && ishghandle(hMainGui)
     mpos = hMainGui.Position;
     x = round(mpos(1) + (mpos(3)-figW)/2);
     y = round(mpos(2) + (mpos(4)-figH)/2);
@@ -29,24 +37,30 @@ else
     y = round((scr(4)-figH)/2);
 end
 
-fig = uifigure('Name','MINFLUX import parameters','Position',[x y figW figH]);
+fig = uifigure('Name','MINFLUX import parameters','Position',[x y figW figH], ...
+    'Tag','MINFLUXImportDialog');
 try theme(fig,"dark"); catch, end
 
 % compute panel heights
 availableH = figH - 2*margin - btnH - panelSpacing;
-panelH1 = round(0.62 * availableH);
-panelH2 = availableH - panelH1;
+panelH2 = 128;
+panelH1 = availableH - panelH2 - panelSpacing;
 
 % Top panel: itr checkboxes
 p1Y = figH - margin - panelH1;
-p1 = uipanel(fig, 'Title','itr to import', 'Position',[margin p1Y figW-2*margin panelH1], 'FontSize', fontSize);
+p1 = uipanel(fig, 'Title','Iterations to import', 'Position',[margin p1Y figW-2*margin panelH1], 'FontSize', fontSize);
+toggle = uibutton(p1,'Text','Select all','Position',[270 panelH1-59 125 28], ...
+    'Tag','MINFLUXToggleIterations','ButtonPushedFcn',@toggleCb);
+itrPanel = uipanel(p1,'BorderType','none','Scrollable','on', ...
+    'Position',[8 8 p1.Position(3)-16 panelH1-78], 'Tag','MINFLUXIterationPanel');
 
-leftPad = 8; rightPad = 8; itemW = 64; itemH = 30; hSpacing = 8; vSpacing = 8;
+leftPad = 8; rightPad = 8; itemW = 64; itemH = 24; hSpacing = 8; vSpacing = 5;
 x0 = leftPad;
-y0 = p1.Position(4) - 40 - itemH;
-maxRowWidth = p1.Position(3) - leftPad - rightPad;
+maxRowWidth = itrPanel.Position(3) - leftPad - rightPad - 18;
 cols = floor((maxRowWidth + hSpacing) / (itemW + hSpacing));
 if cols < 1, cols = 1; end
+rows = ceil(n/cols);
+y0 = max(itrPanel.Position(4)-itemH-8,(rows-1)*(itemH+vSpacing)+8);
 
 chk = gobjects(n,1);
 for k = 1:n
@@ -54,11 +68,13 @@ for k = 1:n
     row = floor((k-1)/cols);
     px = x0 + col*(itemW + hSpacing);
     py = y0 - row*(itemH + vSpacing);
-    chk(k) = uicheckbox(p1, 'Text', num2str(itrVals(k)), ...
-        'Position', [px py itemW itemH], 'FontSize', max(8,fontSize-4));
+    chk(k) = uicheckbox(itrPanel, 'Text', num2str(itrVals(k)), ...
+        'Position', [px py itemW itemH], 'FontSize', max(8,fontSize-4), ...
+        'Tag','MINFLUXIteration','UserData',itrVals(k),'ValueChangedFcn',@selectionChanged);
 end
 %set the last iteration to be accepted by default
 chk(n).Value = true;
+updateSelection();
 
 % Middle panel: channel splitting (multi-select checkboxes) + dcr threshold
 p2Y = p1Y - panelSpacing - panelH2;
@@ -83,8 +99,9 @@ dcrEdit = uieditfield(p2, 'numeric', 'Value', defaultDcr, 'Limits', [0 inf], ...
     'Position', [lx+labelW+8 ly editW ctrlH], 'FontSize', max(8,fontSize-6));
 
 % Apply button
-uibutton(fig, 'Text','Apply', 'FontSize', fontSize, ...
-    'Position',[margin 8 figW-2*margin btnH], 'ButtonPushedFcn',@applyCb);
+applyButton = uibutton(fig, 'Text','Apply', 'FontSize', fontSize, ...
+    'Position',[margin margin figW-2*margin btnH], 'ButtonPushedFcn',@applyCb, ...
+    'Tag','MINFLUXApply');
 
 % default output if closed without Apply
 options = struct('itr',[], 'channelSplit',{{}}, 'dcrThreshold', defaultDcr);
@@ -99,6 +116,26 @@ end
 if isvalid(fig)
     close(fig);
 end
+
+    function toggleCb(~,~)
+        selected = ~all([chk.Value]);
+        set(chk,'Value',selected);
+        updateSelection();
+        applyButton.Enable = matlab.lang.OnOffSwitchState(any([chk.Value]));
+    end
+
+    function selectionChanged(~,~)
+        updateSelection();
+        applyButton.Enable = matlab.lang.OnOffSwitchState(any([chk.Value]));
+    end
+
+    function updateSelection()
+        if all([chk.Value])
+            toggle.Text = 'Deselect all';
+        else
+            toggle.Text = 'Select all';
+        end
+    end
 
     function applyCb(~,~)
         % collect selected itr values
