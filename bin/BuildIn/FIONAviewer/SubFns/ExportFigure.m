@@ -57,6 +57,9 @@ function ExportFigure(app)
 
     % Automatically save to figure
     [pathname,filename,~] = fileparts(app.LeftPanelFields.StepsFilename.Text);
+    % v1.2.0 BEGIN: embedded fits can be opened before any export exists.
+    if ~isempty(pathname) && ~isfolder(pathname), mkdir(pathname); end
+    % v1.2.0 END: retain the existing figure-export destination.
     saveas(figExport , fullfile(pathname,strcat(filename,'.fig')));
     close(figExport);
 

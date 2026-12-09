@@ -13,6 +13,9 @@ function app = FIONAviewer(varargin)
             'Could not locate the FIONAviewer SubFns folder: %s', subFunctionFolder);
     end
 
+    % v1.2.0 BEGIN: remember the active selection before opening this window.
+    activeFigure = get(groot,'CurrentFigure');
+    % v1.2.0 END: active source selection.
     app.fig = uifigure('Name','FIONAviewer', ...
                        'Position',[100 100 1400 800]);
     
@@ -75,6 +78,14 @@ function app = FIONAviewer(varargin)
     
     % this is the storage space for what we will eventually export in "Save"
     app.data = [];
+    % v1.2.0 BEGIN: optional source track for embedded stepping storage.
+    app.FIONASource = [];
+    app.FIONAIndex = [];
+    app.FIONACollection = fFIONAStepping('session');
+    app.FIONACleanData = [];
+    app.FIONAStoredAtLoad = [];
+    if numel(varargin)>1, app.FIONAIndex = varargin{2}; end
+    % v1.2.0 END: optional source track.
 
     app.FileName = [];
     app.FilePath = [];
@@ -94,43 +105,58 @@ function app = FIONAviewer(varargin)
     %% -------------------------------------------
     % LEFT PANEL — File Loading + Status
     % -------------------------------------------
+    % v1.2.0 BEGIN: reserve one row below Load New File for the molecule selector.
     app.LeftPanel = uipanel(app.fig, ...
         'Title','Current File', ...
-        'Position',[30 530 300 220]);
+        'Position',[20 530 300 220]);
 
     app.LeftPanelFields.StepsFilename = uilabel(app.LeftPanel, ...
         'Position',[20 170 250 30], ...
         'Text','No file loaded');
 
     app.LeftPanelFields.BtnLoadMat = uibutton(app.LeftPanel, ...
-        'Position',[20 135 250 35], ...
+        'Position',[20 140 250 28], ...
         'Text','Load New .mat File', ...
         'ButtonPushedFcn',@(src,evt)onLoadMat(app, []));
 
     app.LeftPanelFields.BtnLoadFile = uibutton(app.LeftPanel, ...
-        'Position',[20 95 250 35], ...
+        'Position',[20 109 250 28], ...
         'Text','Load New File?', ...
         'ButtonPushedFcn',@(src,evt)onLoadNew(app));
 
     app.LeftPanelFields.BtnPrev = uibutton(app.LeftPanel, ...
-        'Position',[20 50 120 35], ...
+        'Position',[20 46 120 32], ...
         'Text','←  Previous', ...
-        'ButtonPushedFcn',@(src,evt)onPrev(app, src));
+        'ButtonPushedFcn',@(src,evt)onNavigate(app, src));
 
     app.LeftPanelFields.BtnNext = uibutton(app.LeftPanel, ...
-        'Position',[150 50 120 35], ...
+        'Position',[150 46 120 32], ...
         'Text','Next  →', ...
-        'ButtonPushedFcn',@(src,evt)onNext(app, src));
+        'ButtonPushedFcn',@(src,evt)onNavigate(app, src));
 
     app.LeftPanelFields.BtnExport = uibutton(app.LeftPanel, ...
-        'Position',[20 10 120 35], ...
+        'Position',[20 10 120 30], ...
         'Text','Export Figure', ...
         'ButtonPushedFcn', @(src,event) onExportFigure(app));
 
     app.LeftPanelFields.BtnSave = uibutton(app.LeftPanel, ...
-        'Position',[150 10 120 35], ...
+        'Position',[150 10 120 30], ...
         'Text','Save', ...
-        'ButtonPushedFcn',@(src,evt)onSave(app));
+        'ButtonPushedFcn',@(src,evt)onCollectionAction(app,'Save stepping'));
+
+    % v1.2.0 END: source selector spacing.
+
+% v1.2.0 BEGIN: collection controls stay in the existing viewer window.
+app.LeftPanelFields.Molecules = uidropdown(app.LeftPanel, ...
+    'Position',[20 84 250 22],'Items',{'Choose loaded molecule...'},'ItemsData',0, ...
+    'ValueChangedFcn',@(src,evt)onCollectionAction(app,'select',src.Value));
+fileMenu = uimenu(app.fig,'Text','File');
+for entry = {'Save collection','Save collection as...','Export legacy FIONA file...','Import legacy stepping into current molecule...'}
+    label = entry{1};
+    uimenu(fileMenu,'Text',label,'MenuSelectedFcn',@(src,evt)onCollectionAction(app,src.Text));
+end
+app.fig.CloseRequestFcn = @(src,evt)onCloseViewer(app);
+% v1.2.0 END: collection controls and explicit legacy import/export.
 
     %% -------------------------------------------
     % FIT STEPS PANEL (Left-mid)
@@ -175,14 +201,14 @@ function app = FIONAviewer(varargin)
     app.FitPanelFields.BtnAdd = uibutton(app.FitPanel, ...
         'Position',[150 15 60 30], ...
         'Text','Add', ...
-        'ButtonPushedFcn',@(src,evt)onAdd(app, src));
+        'ButtonPushedFcn',@(src,evt)onToggleStep(app, src));
     app.FitPanelFields.BtnAdd.UserData.pressed = false;
     app.FitPanelFields.BtnAdd.BackgroundColor = [1 1 1];
     
     app.FitPanelFields.BtnDelete = uibutton(app.FitPanel, ...
         'Position',[220 15 60 30], ...
         'Text','Delete', ...
-        'ButtonPushedFcn',@(src,evt)onDelete(app, src));
+        'ButtonPushedFcn',@(src,evt)onToggleStep(app, src));
     app.FitPanelFields.BtnDelete.UserData.pressed = false;
     app.FitPanelFields.BtnDelete.BackgroundColor = [1 1 1];
 
@@ -218,7 +244,7 @@ function app = FIONAviewer(varargin)
     uimenu('Parent',HKmenu,'Label','Reset','Accelerator','x','Callback',@(src,evt)zoom(app.fig,'out'));
     uimenu('Parent',HKmenu,'Label','Pan','Accelerator','v','Callback',@(src,evt)pan(app.fig,'toggle'));
 
-    % uimenu('Parent',HKmenu,'Label','Save','Accelerator','s','Callback',@(src,evt)onSave(app));
+    % uimenu('Parent',HKmenu,'Label','Save','Accelerator','s','Callback',@(src,evt)onCollectionAction(app,'Save stepping'));
     % uimenu('Parent',HKmenu,'Label','Export Fig','Accelerator','c','Callback',@(src,evt)onExportFigure(app));
 
     %% -------------------------------------------
@@ -314,16 +340,25 @@ function app = FIONAviewer(varargin)
     %     'ButtonPushedFcn',@(s,e)onAddAndFit(app));
     
 
-    if ~isempty(varargin)
-        setappdata(app.fig, 'app', app);
-        app = onLoadMat(app, varargin{1});
+% v1.2.0 BEGIN: command-line launch can use the active loaded molecule.
+if ~isempty(varargin) && ~strcmp(varargin{1},'current')
+    storeApp(app);
+    app = onLoadMat(app, varargin{1});
+elseif isempty(app.FIONAIndex)
+    index = fFIONAStepping('current',activeFigure);
+    if ~isempty(index)
+        app = fFIONAStepping('select',app,index);
+        app = updateMainPlot(app);
     end
+end
+% v1.2.0 END: standalone startup; ambiguous selections use the dropdown.
 
     % at the end save it all
-    setappdata(app.fig, 'app', app);
+    storeApp(app);
 
 end
 
+% v1.2.0 BEGIN: existing callbacks refresh session status through storeApp.
 % Load existing MATLAB file
 function app = onLoadMat(app, name)
     app = getappdata(app.fig, 'app');
@@ -342,7 +377,7 @@ function app = onLoadMat(app, name)
 
     % Update plot on the main axes
     app = updateMainPlot(app);
-    setappdata(app.fig, 'app', app);
+    storeApp(app);
 end
 
 % Load new and convert MATLAB file
@@ -359,66 +394,39 @@ function app = onLoadNew(app)
 
     % Update plot on the main axes
     app = updateMainPlot(app);
-    setappdata(app.fig, 'app', app);
+    storeApp(app);
 end
 
-function onNext(app, source)
+function onNavigate(app, source)
     app = getappdata(app.fig, 'app');
     app = ScrollPrevNext(app, source);
-    setappdata(app.fig,'app',app);
+    storeApp(app);
 end
-
-function onPrev(app, source)
-    app = getappdata(app.fig, 'app');
-    app = ScrollPrevNext(app, source);
-    setappdata(app.fig,'app',app);
-end
-
 
 function onExportFigure(app)
     ExportFigure(app);
 end
 
 
-function app = onSave(app)
-    app = getappdata(app.fig, 'app');
-    
-    data = app.data;
-    %this will now re-write traces so be careful!
-    % app.LeftPanelFields.StepsFilename.Text
-    disp([ 'writing current trace to ' app.LeftPanelFields.StepsFilename.Text ])
-    save(app.LeftPanelFields.StepsFilename.Text ,'data');
-
-
-    setappdata(app.fig, 'app', app);
-end
-
-
 function app = onFit(app)
     app = getappdata(app.fig, 'app');
+    % v1.2.0 BEGIN: both axes use the same fitting and packaging pipeline.
     if strcmp(app.FitPanelFields.DropFitAxis.Value,'Long-axis')
-        lineObj = findobj(app.AxMain, 'Type', 'Line', 'Tag', 'hLongAxis');
-        stepFit = SICstepFinder(lineObj.YData);
-        % reformat into size N so easily writeable later
-        if length(stepFit.StepFit) ~= length(app.Data.t)
-            out = repelem(stepFit.StepFit, app.FilterPanelFields.FilterWindow.Value);
-            stepFit.StepFit = out(1:length(app.Data.t));
-        end
-        app.Data.stepVector = stepFit.StepFit; % Update step vector
-        cp = find(abs(app.Data.stepVector(2:end) - app.Data.stepVector(1:end-1)));
-        app = UserStepChangesTable(app, cp+1, 'fit');
-    elseif strcmp(app.FitPanelFields.DropFitAxis.Value,'Short-axis')
-        lineObj = findobj(app.AxMain, 'Type', 'Line', 'Tag', 'hShortAxis');
-        stepFit = SICstepFinder(lineObj.YData);
-        % reformat into size N so easily writeable later
-        if length(stepFit.StepFit) ~= length(app.Data.t)
-            out = repelem(stepFit.StepFit, app.FilterPanelFields.FilterWindow.Value);
-            stepFit.StepFit = out(1:length(app.Data.t));
-        end
-        app.Data.shortstepVector = stepFit.StepFit; % Update step vector
-        cp = find(abs(app.Data.shortstepVector(2:end) - app.Data.shortstepVector(1:end-1)));
-        app = UserStepChangesTable(app, cp+1, 'fit');
+        tag = 'hLongAxis'; field = 'stepVector';
+    else
+        tag = 'hShortAxis'; field = 'shortstepVector';
     end
+    lineObj = findobj(app.AxMain, 'Type', 'Line', 'Tag', tag);
+    stepFit = SICstepFinder(lineObj.YData);
+    if length(stepFit.StepFit) ~= length(app.Data.t)
+        out = repelem(stepFit.StepFit, app.FilterPanelFields.FilterWindow.Value);
+        stepFit.StepFit = out(1:length(app.Data.t));
+    end
+    values = stepFit.StepFit;
+    app.Data.(field) = values;
+    cp = find(abs(values(2:end)-values(1:end-1)));
+    app = UserStepChangesTable(app, cp+1, 'fit');
+    % v1.2.0 END: shared axis-independent fit handling.
     app = updateMainPlot(app); %and replot
     % Then let buttons be visible again
     set(app.FitPanelFields.BtnAdd, 'Visible', 'on');
@@ -428,50 +436,27 @@ function app = onFit(app)
     app = PackageTrace(app, stepFit);
     % app.data.trace   % Can check that it worked here
     % app.data.trace_yx
-    setappdata(app.fig, 'app', app);
+    storeApp(app);
 end
 
 
-function app = onAdd(app, btn)
+% v1.2.0 BEGIN: Add/Delete share the same mutually exclusive toggle behavior.
+function app = onToggleStep(app, btn)
     app = getappdata(app.fig, 'app');
-    
-    % release other button (hack so that it will just toggle)
-    app.FitPanelFields.BtnDelete.BackgroundColor = [1 1 1];
-    app.FitPanelFields.BtnDelete.UserData.pressed = false;
-    
-    % Now decide if you want to toggle this one
-    if ~isfield(btn.UserData, 'pressed') || ~btn.UserData.pressed
-        % Button is now pressed
-        btn.BackgroundColor = [0.92 1 1];  % light cyan
-        btn.UserData.pressed = true;
+    if isequal(btn,app.FitPanelFields.BtnAdd)
+        other = app.FitPanelFields.BtnDelete;
     else
-        % Button is now released
-        btn.BackgroundColor = [1 1 1];      % default
-        btn.UserData.pressed = false;
+        other = app.FitPanelFields.BtnAdd;
     end
-    setappdata(app.fig, 'app', app);
-end
-
-
-function app = onDelete(app, btn)
-    app = getappdata(app.fig, 'app');
-
-    % release other button (hack so that it will just toggle)
-    app.FitPanelFields.BtnAdd.BackgroundColor = [1 1 1];
-    app.FitPanelFields.BtnAdd.UserData.pressed = false;
-
-    if ~isfield(btn.UserData, 'pressed') || ~btn.UserData.pressed
-        % Button is now pressed
-        btn.BackgroundColor = [0.92 1 1];  % light cyan
-        btn.UserData.pressed = true;
+    other.BackgroundColor = [1 1 1]; other.UserData.pressed = false;
+    if ~isfield(btn.UserData,'pressed') || ~btn.UserData.pressed
+        btn.BackgroundColor = [0.92 1 1]; btn.UserData.pressed = true;
     else
-        % Button is now released 
-        btn.BackgroundColor = [1 1 1];      % default
-        btn.UserData.pressed = false;
+        btn.BackgroundColor = [1 1 1]; btn.UserData.pressed = false;
     end
-    setappdata(app.fig, 'app', app);
+    storeApp(app);
 end
-
+% v1.2.0 END: shared editing-mode toggle.
 
 function app = onAlign(app)
     app = getappdata(app.fig, 'app');
@@ -479,7 +464,7 @@ function app = onAlign(app)
     app = AlignToMaxDx(app);
     app = updateMainPlot(app);
     
-    setappdata(app.fig, 'app', app);
+    storeApp(app);
 end
 
 
@@ -487,7 +472,7 @@ end
 function app = onReplot(app)
     app = getappdata(app.fig, 'app');
     app = updateMainPlot(app);
-    setappdata(app.fig, 'app', app);
+    storeApp(app);
 end
 
 
@@ -508,7 +493,7 @@ function app = onFilter(app, btn)
     
     app = updateMainPlot(app);
     % app = updateMainPlot(app);
-    setappdata(app.fig, 'app', app);
+    storeApp(app);
 end
 
 
@@ -579,7 +564,7 @@ function [nearestX, nearestY] = AxMainClick(app, src, event)
         app = AddRmvStepManually(app, nearestX, nearestY);
     end
     app = updateMainPlot(app);
-    setappdata(app.fig, 'app', app);
+    storeApp(app);
 end
 
 
@@ -596,7 +581,7 @@ function onKeyPress(app, event)
         switch key
             case 's'
                 % disp('Ctrl+s pressed')
-                onSave(app)
+                onCollectionAction(app,'Save stepping')
 
             case 'c'
                 % disp('Ctrl+e pressed')
@@ -619,10 +604,10 @@ function onKeyPress(app, event)
     else
         switch key
             case 'a' %a trigger onAdd button
-                onAdd(app, app.FitPanelFields.BtnAdd);
+                onToggleStep(app, app.FitPanelFields.BtnAdd);
             
             case 'd' %d trigger onDelete button
-                onDelete(app, app.FitPanelFields.BtnDelete);
+                onToggleStep(app, app.FitPanelFields.BtnDelete);
 
             % case 'f' %f trigger onFilter button
             %     onFilter(app, app.FilterPanelFields.BtnFilter);
@@ -641,3 +626,84 @@ function onKeyPress(app, event)
     end
 end
 
+
+% v1.2.0 END: callback status refresh.
+
+% v1.2.0 BEGIN: session controls, collection persistence and unsaved-edit status.
+function storeApp(app)
+    app = fFIONAStepping('status',app);
+    setappdata(app.fig,'app',app);
+end
+
+function onCollectionAction(app,action,varargin)
+    app = getappdata(app.fig,'app');
+    try
+        switch action
+            case 'Save stepping'
+                app = fFIONAStepping('checkpoint',app);
+            case 'select'
+                if varargin{1}==0, return; end
+                app = fFIONAStepping('select',app,varargin{1});
+                app = updateMainPlot(app);
+            case {'Save collection','Save collection as...'}
+                target = app.FIONACollection.File;
+                if isempty(target) || strcmp(action,'Save collection as...')
+                    [file,folder] = uiputfile('*.mat','Save molecule collection',target);
+                    if isequal(file,0), return; end
+                    target = fullfile(folder,file);
+                end
+                app = fFIONAStepping('writecollection',app,target);
+            case 'Export legacy FIONA file...'
+                [file,folder] = uiputfile('*.mat','Export legacy FIONA snapshot',app.LeftPanelFields.StepsFilename.Text);
+                if isequal(file,0), return; end
+                target = fullfile(folder,file);
+                assert(~strcmp(target,app.FIONACollection.File),'FIONAStepping:Destination', ...
+                    'Choose a separate filename for the legacy snapshot.');
+                fFIONAStepping('exportlegacy',app,target);
+            case 'Import legacy stepping into current molecule...'
+                i = fFIONAStepping('index',app.FIONASource);
+                assert(~isempty(i),'FIONAStepping:Selection','Select a loaded molecule first.');
+                [file,folder] = uigetfile('*.mat','Import matching legacy FIONA stepping');
+                if isequal(file,0), return; end
+                [data,~] = fFIONAStepping('open',fullfile(folder,file),[]);
+                global Molecule
+                fFIONAStepping('pack',data,Molecule(i)); % Validate path and times before replacing edits.
+                % Reuse the loader while retaining the explicit molecule source.
+                source = app.FIONASource; clean = app.FIONACleanData;
+                app.FIONAIndex = [];
+                app = LoadMatDataFile(app,folder,file);
+                app.FIONASource = source; app.FIONACleanData = clean;
+                app.FIONAStoredAtLoad = Molecule(i).FIONAStepping;
+                app = updateMainPlot(app);
+        end
+    catch exception
+        % A failed disk write may follow a successful in-memory checkpoint.
+        latest = getappdata(app.fig,'app');
+        if ~isempty(latest), app = latest; end
+        uialert(app.fig,exception.message,'FIONAviewer');
+    end
+    storeApp(app);
+end
+
+function onCloseViewer(app)
+    app = getappdata(app.fig,'app');
+    try
+        [app,proceed] = fFIONAStepping('leave',app);
+        storeApp(app);
+        if ~proceed, return; end
+        if app.FIONACollection.Dirty
+            choice = uiconfirm(app.fig,'Stepping edits are in Molecule memory but have not been saved to a collection file.', ...
+                'Unsaved collection','Options',{'Save collection','Close viewer','Cancel'},'CancelOption',3);
+            if strcmp(choice,'Cancel'), return; end
+            if strcmp(choice,'Save collection')
+                onCollectionAction(app,'Save collection');
+                app = getappdata(app.fig,'app');
+                if app.FIONACollection.Dirty, return; end
+            end
+        end
+        delete(app.fig);
+    catch exception
+        uialert(app.fig,exception.message,'FIONAviewer');
+    end
+end
+% v1.2.0 END: session controls and source-aware saving.

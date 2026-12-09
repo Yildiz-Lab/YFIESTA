@@ -1878,6 +1878,13 @@ global Config;
 global Molecule;
 
 minj = hDataGui.idx;
+% v1.2.0 BEGIN: reopen saved stepping without needing an external FIONA file.
+if fFIONAStepping('has',Molecule(minj))
+    folder = fullfile(Config.Directory{1},Config.StackName{1}(1:end-6));
+    FIONAviewer(fullfile(folder,[Molecule(minj).Name(10:end) '_fiona.mat']),minj);
+    return;
+end
+% v1.2.0 END: embedded stepping entry point.
 
 if isempty(Molecule(minj).PathData)
     fprintf("No path data found, please run path statistics to achieve path data")
@@ -2124,7 +2131,9 @@ save(strcat(fname,'_fiona.mat'),'data');
 end
 
 % at the end run FIONAviewer
-FIONAviewer(fullfile(FFolderName,strcat(Molecule(minj).Name(10:end),'_fiona.mat')))
+% v1.2.0 BEGIN: source-linked FIONAviewer with legacy export retained.
+FIONAviewer(fullfile(FFolderName,strcat(Molecule(minj).Name(10:end),'_fiona.mat')),minj)
+% v1.2.0 END: source-linked FIONAviewer.
 
 
 

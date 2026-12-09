@@ -834,6 +834,11 @@ global Stack
 global Molecule;
 global Filament;
 global Config;
+% v1.2.0 BEGIN: normalize tracks loaded before this version was activated.
+if ~isempty(Molecule) && ~isfield(Molecule,'FIONAStepping')
+    [Molecule.FIONAStepping] = deal(struct());
+end
+% v1.2.0 END: old/new Molecule arrays can be concatenated safely.
 fRightPanel('CheckReference',hMainGui);
 Mode=get(gcbo,'UserData');
 set(hMainGui.MidPanel.pNoData,'Visible','on')
@@ -1069,7 +1074,11 @@ if FileName ~= 0
     if isempty(findstr('.mat',file))
         file = [file '.mat'];
     end
-    save(file,'Molecule','Filament','-v6');
+    % v1.2.0 BEGIN: embedded annotations may contain MATLAB tables/strings.
+    format = '-v6';
+    if any(fFIONAStepping('has',Molecule)), format = '-v7'; end
+    save(file,'Molecule','Filament',format);
+    % v1.2.0 END: preserve the legacy save format for tracks without fits.
     set(hMainGui.fig,'Pointer','arrow');
     if ~isempty(strfind(get(gcbo,'UserData'),'select'))
         Molecule = backup_Molecule;

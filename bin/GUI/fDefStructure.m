@@ -234,6 +234,18 @@ end
 if isfield(Object,'Orientation')==1
     Object=rmfield(Object,'Orientation');
 end
+% v1.2.0 BEGIN: keep analysis fields last, including in older saved tracks.
+if strcmp(Mode,'Molecule')
+    if ~isfield(Object,'FIONAStepping')
+        for i=1:nObj
+            Object(i).FIONAStepping = struct();
+        end
+    end
+    fields = fieldnames(Object);
+    fields(ismember(fields,{'TrackingResults','FIONAStepping'})) = [];
+    Object = orderfields(Object,[fields;{'TrackingResults';'FIONAStepping'}]);
+end
+% v1.2.0 END: preserve values while normalizing the field order.
 if n==0
     Object(1)=[];
 end
